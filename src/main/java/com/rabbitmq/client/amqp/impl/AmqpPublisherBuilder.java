@@ -32,6 +32,7 @@ class AmqpPublisherBuilder implements PublisherBuilder {
   private final DefaultAddressBuilder<PublisherBuilder> addressBuilder =
       new DefaultAddressBuilder<>(this) {};
   private Duration publishTimeout = Duration.ofSeconds(60);
+  private boolean preSettled = false;
 
   AmqpPublisherBuilder(AmqpConnection connection) {
     this.connection = connection;
@@ -68,6 +69,12 @@ class AmqpPublisherBuilder implements PublisherBuilder {
   }
 
   @Override
+  public PublisherBuilder preSettled() {
+    this.preSettled = true;
+    return this;
+  }
+
+  @Override
   public Publisher build() {
     return this.connection.createPublisher(this);
   }
@@ -94,5 +101,9 @@ class AmqpPublisherBuilder implements PublisherBuilder {
 
   Duration publishTimeout() {
     return this.publishTimeout;
+  }
+
+  boolean isPreSettled() {
+    return this.preSettled;
   }
 }
