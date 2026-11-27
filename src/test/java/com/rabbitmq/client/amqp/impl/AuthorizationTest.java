@@ -125,7 +125,9 @@ public class AuthorizationTest {
         assertThatThrownBy(() -> uc1.publisherBuilder().exchange(this.name).build())
             .isInstanceOf(AmqpException.AmqpSecurityException.class)
             .hasMessageContaining("access")
-            .hasMessageContaining(this.name);
+            .hasMessageContaining(this.name)
+            .extracting(e -> ((AmqpException) e).errorCondition())
+            .isEqualTo(ExceptionUtils.ERROR_UNAUTHORIZED_ACCESS);
 
         // the whole session is closed
         String authorizedName = "amqp" + this.name;

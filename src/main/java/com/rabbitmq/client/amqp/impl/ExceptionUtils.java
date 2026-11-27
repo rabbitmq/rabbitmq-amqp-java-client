@@ -39,6 +39,8 @@ abstract class ExceptionUtils {
   static final String ERROR_NOT_FOUND = "amqp:not-found";
   static final String ERROR_RESOURCE_DELETED = "amqp:resource-deleted";
 
+  private static final int MAX_CAUSE_DEPTH = 16;
+
   private ExceptionUtils() {}
 
   static <T> T wrapGet(Future<T> future) throws ClientException {
@@ -94,38 +96,44 @@ abstract class ExceptionUtils {
   private static AmqpException convert(
       ClientException e, boolean checkCause, String format, Object... args) {
     String message = format != null ? String.format(format, args) : null;
+    ErrorCondition remoteError = remoteErrorCondition(e);
+    String condition = remoteError == null ? null : remoteError.condition();
+    String description = remoteError == null ? null : remoteError.description();
     AmqpException result;
     if (e.getCause() instanceof SSLException) {
       result = new AmqpException.AmqpSecurityException(message, e.getCause());
     } else if (e instanceof ClientConnectionSecurityException) {
-      result = new AmqpException.AmqpSecurityException(message, e);
+      result = new AmqpException.AmqpSecurityException(message, e, condition, description);
     } else if (isNetworkError(e)) {
-      result = new AmqpException.AmqpConnectionException(e.getMessage(), e);
+      result = new AmqpException.AmqpConnectionException(e.getMessage(), e, condition, description);
     } else if (e instanceof ClientSessionRemotelyClosedException
         || e instanceof ClientLinkRemotelyClosedException) {
       ErrorCondition errorCondition =
           ((ClientResourceRemotelyClosedException) e).getErrorCondition();
       if (isUnauthorizedAccess(errorCondition)) {
-        result = new AmqpException.AmqpSecurityException(e.getMessage(), e);
-      } else if (isNotFound(errorCondition)) {
-        result = new AmqpException.AmqpEntityDoesNotExistException(e.getMessage(), e);
-      } else if (isResourceDeleted(errorCondition)) {
-        result = new AmqpException.AmqpEntityDoesNotExistException(e.getMessage(), e);
+        result = new AmqpException.AmqpSecurityException(e.getMessage(), e, condition, description);
+      } else if (isNotFound(errorCondition) || isResourceDeleted(errorCondition)) {
+        result =
+            new AmqpException.AmqpEntityDoesNotExistException(
+                e.getMessage(), e, condition, description);
       } else {
-        result = new AmqpException.AmqpResourceClosedException(e.getMessage(), e);
+        result =
+            new AmqpException.AmqpResourceClosedException(
+                e.getMessage(), e, condition, description);
       }
     } else if (e instanceof ClientConnectionRemotelyClosedException) {
       ErrorCondition errorCondition =
           ((ClientConnectionRemotelyClosedException) e).getErrorCondition();
       if (isNetworkError(e) || !isUnauthorizedAccess(errorCondition)) {
-        result = new AmqpException.AmqpConnectionException(e.getMessage(), e);
+        result =
+            new AmqpException.AmqpConnectionException(e.getMessage(), e, condition, description);
       } else {
-        result = new AmqpException(e.getMessage(), e);
+        result = new AmqpException(e.getMessage(), e, condition, description);
       }
     } else if (e instanceof ClientMessageFormatViolationException) {
       result = new AmqpException.AmqpInvalidMessageException(e.getMessage(), e);
     } else {
-      result = new AmqpException(message, e);
+      result = new AmqpException(message, e, condition, description);
     }
     if (checkCause
         && AmqpException.class.getName().equals(result.getClass().getName())
@@ -134,6 +142,21 @@ abstract class ExceptionUtils {
       result = convert((ClientException) e.getCause(), false, format, args);
     }
     return result;
+  }
+
+  private static ErrorCondition remoteErrorCondition(Throwable e) {
+    Throwable current = e;
+    int depth = 0;
+    while (current != null && depth < MAX_CAUSE_DEPTH) {
+      if (current instanceof ClientResourceRemotelyClosedException) {
+        return ((ClientResourceRemotelyClosedException) current).getErrorCondition();
+      } else if (current instanceof ClientConnectionRemotelyClosedException) {
+        return ((ClientConnectionRemotelyClosedException) current).getErrorCondition();
+      }
+      current = current.getCause();
+      depth++;
+    }
+    return null;
   }
 
   static boolean resourceDeleted(ClientResourceRemotelyClosedException e) {
