@@ -44,6 +44,7 @@ import com.rabbitmq.client.amqp.ConnectionBuilder;
 import com.rabbitmq.client.amqp.Environment;
 import com.rabbitmq.client.amqp.OAuth2Settings;
 import com.rabbitmq.client.amqp.Publisher;
+import com.rabbitmq.client.amqp.Resource;
 import com.rabbitmq.client.amqp.impl.AmqpEnvironmentBuilder.EnvironmentConnectionSettings;
 import com.rabbitmq.client.amqp.impl.DefaultConnectionSettings.DefaultOAuth2Settings;
 import com.rabbitmq.client.amqp.impl.TestConditions.BrokerVersionAtLeast;
@@ -57,10 +58,12 @@ import java.security.KeyStore;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,12 +103,19 @@ public class Oauth2Test {
     long expiry = currentTimeMillis() + ofSeconds(2).toMillis();
     String token = token(expiry);
     Sync connectionClosedSync = sync();
+    AtomicReference<Throwable> connectionFailureCause = new AtomicReference<>();
     Connection c =
         environment
             .connectionBuilder()
             .username("")
             .password(token)
-            .listeners(closedOnSecurityExceptionListener(connectionClosedSync))
+            .listeners(
+                context -> {
+                  if (context.currentState() == Resource.State.CLOSED) {
+                    connectionFailureCause.set(context.failureCause());
+                  }
+                },
+                closedOnSecurityExceptionListener(connectionClosedSync))
             .build();
     c.management().queue(q).exclusive(true).declare();
     Sync publisherClosedSync = sync();
@@ -128,6 +138,10 @@ public class Oauth2Test {
     assertThat(consumeSync).completes();
     waitAtMost(() -> currentTimeMillis() > expiry + ofMillis(500).toMillis());
     assertThat(connectionClosedSync).completes();
+    assertThat(connectionFailureCause.get())
+        .asInstanceOf(InstanceOfAssertFactories.type(AmqpException.class))
+        .returns("amqp:unauthorized-access", AmqpException::errorCondition)
+        .returns("credential expired", AmqpException::errorDescription);
     assertThat(publisherClosedSync).completes();
     assertThat(consumerClosedSync).completes();
   }

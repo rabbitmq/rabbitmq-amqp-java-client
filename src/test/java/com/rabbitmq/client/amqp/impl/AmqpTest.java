@@ -46,6 +46,7 @@ import static org.assertj.core.api.Fail.fail;
 import com.rabbitmq.client.amqp.AmqpException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpEntityDoesNotExistException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpMessageRejectedException;
+import com.rabbitmq.client.amqp.AmqpException.AmqpResourceClosedException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpResourceInvalidStateException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpSecurityException;
 import com.rabbitmq.client.amqp.Connection;
@@ -493,6 +494,25 @@ public class AmqpTest {
                 .build())
         .isInstanceOf(AmqpEntityDoesNotExistException.class)
         .hasMessageContaining(doesNotExist);
+  }
+
+  @Test
+  void consumerShouldThrowWhenExclusiveQueueBelongsToAnotherConnection() {
+    connection.management().queue(name).exclusive(true).declare();
+    try (Connection otherConnection = environment.connectionBuilder().build()) {
+      assertThatThrownBy(() ->
+              otherConnection
+                  .consumerBuilder()
+                  .queue(name)
+                  .messageHandler((ctx, msg) -> {})
+                  .build())
+          .isInstanceOfSatisfying(
+              AmqpResourceClosedException.class,
+              e -> {
+                assertThat(e.errorCondition()).isEqualTo("amqp:resource-locked");
+                assertThat(e.errorDescription()).contains(name);
+              });
+    }
   }
 
   @Test

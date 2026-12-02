@@ -64,7 +64,7 @@ public class AmqpException extends RuntimeException {
    * </code>.
    *
    * <p>The value is <code>null</code> when the failure does not come with an AMQP error condition,
-   * e.g. for a client-side failure or for the failure of a management operation.
+   * e.g. for a client-side failure or for an error response to a management operation.
    *
    * @return the AMQP error condition, or <code>null</code> if not available
    * @see #errorDescription()

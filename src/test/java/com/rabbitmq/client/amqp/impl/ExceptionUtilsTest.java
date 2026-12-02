@@ -116,6 +116,7 @@ public class ExceptionUtilsTest {
                 new ClientIllegalStateException(
                     "The Sender was explicitly closed",
                     new ClientLinkRemotelyClosedException("", notFound))))
+        .isInstanceOf(AmqpException.AmqpEntityDoesNotExistException.class)
         .returns(ERROR_NOT_FOUND, AmqpException::errorCondition)
         .returns("no queue 'q'", AmqpException::errorDescription);
     assertThat(
