@@ -19,11 +19,16 @@ package com.rabbitmq.client.amqp.impl;
 
 import static com.rabbitmq.client.amqp.impl.Assertions.assertThat;
 import static com.rabbitmq.client.amqp.impl.Cli.addUser;
+import static com.rabbitmq.client.amqp.impl.Cli.addVhost;
 import static com.rabbitmq.client.amqp.impl.Cli.deleteUser;
-import static com.rabbitmq.client.amqp.impl.Cli.setPermissions;
+import static com.rabbitmq.client.amqp.impl.Cli.deleteVhost;
+import static com.rabbitmq.client.amqp.impl.Cli.setPermissionsWithoutClosingConnections;
+import static com.rabbitmq.client.amqp.impl.JwtTestUtils.token;
 import static com.rabbitmq.client.amqp.impl.TestConditions.BrokerVersion.RABBITMQ_4_1_0;
 import static com.rabbitmq.client.amqp.impl.TestUtils.closedOnSecurityExceptionListener;
 import static com.rabbitmq.client.amqp.impl.TestUtils.sync;
+import static java.lang.System.currentTimeMillis;
+import static java.time.Duration.ofMinutes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -35,9 +40,12 @@ import com.rabbitmq.client.amqp.Environment;
 import com.rabbitmq.client.amqp.Management;
 import com.rabbitmq.client.amqp.Publisher;
 import com.rabbitmq.client.amqp.impl.TestConditions.BrokerVersionAtLeast;
+import com.rabbitmq.client.amqp.impl.TestUtils.DisabledIfOauth2AuthBackendNotEnabled;
 import com.rabbitmq.client.amqp.impl.TestUtils.Sync;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -191,18 +199,63 @@ public class ManagementTest {
     String vh = "/";
     String q = TestUtils.name(info);
 
-    Connection c = null;
     try {
       addUser(username, password);
-      setPermissions(username, vh, ".*");
-      this.connection.management().queue(q).declare();
+      setPermissionsWithoutClosingConnections(username, vh, ".*");
+      sessionShouldGetClosedAfterPermissionsNarrowedAndSetTokenCalled(
+          q,
+          () ->
+              ((AmqpConnectionBuilder) environment.connectionBuilder())
+                  .isolateResources(isolateResources)
+                  .username(username)
+                  .password(password)
+                  .build(),
+          c -> {
+            setPermissionsWithoutClosingConnections(username, vh, "foobar");
+            ((AmqpManagement) c.management()).setToken(password);
+          });
+    } finally {
+      this.connection.management().queueDelete(q);
+      deleteUser(username);
+    }
+  }
 
-      c =
-          ((AmqpConnectionBuilder) environment.connectionBuilder())
-              .isolateResources(isolateResources)
-              .username(username)
-              .password(password)
-              .build();
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @BrokerVersionAtLeast(RABBITMQ_4_1_0)
+  @DisabledIfOauth2AuthBackendNotEnabled
+  void sessionShouldGetClosedAfterSetTokenCalledWithNarrowerScopes(
+      boolean isolateResources, TestInfo info) {
+    String vh = "set_token_narrower_scopes";
+    String q = TestUtils.name(info);
+    long expiration = currentTimeMillis() + ofMinutes(10).toMillis();
+
+    try {
+      addVhost(vh);
+      sessionShouldGetClosedAfterPermissionsNarrowedAndSetTokenCalled(
+          q,
+          () ->
+              ((AmqpConnectionBuilder) environment.connectionBuilder())
+                  .isolateResources(isolateResources)
+                  .virtualHost(vh)
+                  .username("")
+                  .password(token(expiration, scopes(vh, "*")))
+                  .build(),
+          c ->
+              ((AmqpManagement) c.management())
+                  .setToken(token(expiration, scopes(vh, "passthrough-*"))));
+    } finally {
+      deleteVhost(vh);
+    }
+  }
+
+  private static void sessionShouldGetClosedAfterPermissionsNarrowedAndSetTokenCalled(
+      String q,
+      Supplier<Connection> connectionFactory,
+      Consumer<Connection> narrowPermissionsAndSetToken) {
+    Connection c = connectionFactory.get();
+    try {
+      c.management().queue(q).declare();
       Sync consumeSync = sync();
       Sync publisherClosedSync = sync();
       Sync consumerClosedSync = sync();
@@ -223,17 +276,18 @@ public class ManagementTest {
       p.publish(p.message(), ctx -> {});
       assertThat(consumeSync).completes();
 
-      setPermissions(username, vh, "foobar");
-      AmqpManagement m = (AmqpManagement) c.management();
-      m.setToken(password);
+      narrowPermissionsAndSetToken.accept(c);
       assertThat(publisherClosedSync).completes();
       assertThat(consumerClosedSync).completes();
     } finally {
-      if (c != null) {
-        c.close();
-      }
-      this.connection.management().queueDelete(q);
-      deleteUser(username);
+      c.close();
     }
+  }
+
+  private static List<String> scopes(String vhost, String resources) {
+    return List.of(
+        "rabbitmq.configure:" + vhost + "/" + resources,
+        "rabbitmq.write:" + vhost + "/" + resources,
+        "rabbitmq.read:" + vhost + "/" + resources);
   }
 }

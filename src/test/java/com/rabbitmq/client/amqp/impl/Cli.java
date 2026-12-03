@@ -203,6 +203,16 @@ abstract class Cli {
             vhost, username, permissions.get(0), permissions.get(1), permissions.get(2)));
   }
 
+  // unlike set_permissions, does not close the connections of the user
+  static void setPermissionsWithoutClosingConnections(
+      String username, String vhost, String permission) {
+    rabbitmqctl(
+        format(
+            "eval 'rabbit_auth_backend_internal:set_permissions("
+                + "<<\"%s\">>, <<\"%s\">>, <<\"%s\">>, <<\"%s\">>, <<\"%s\">>, <<\"cli\">>).'",
+            username, vhost, permission, permission, permission));
+  }
+
   public static void deleteUser(String username) {
     rabbitmqctl(format("delete_user %s", username));
   }
