@@ -46,6 +46,7 @@ import static org.assertj.core.api.Fail.fail;
 import com.rabbitmq.client.amqp.AmqpException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpEntityDoesNotExistException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpMessageRejectedException;
+import com.rabbitmq.client.amqp.AmqpException.AmqpResourceClosedException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpResourceInvalidStateException;
 import com.rabbitmq.client.amqp.AmqpException.AmqpSecurityException;
 import com.rabbitmq.client.amqp.Connection;
@@ -347,7 +348,12 @@ public class AmqpTest {
     String doesNotExist = uuid();
     assertThatThrownBy(() -> connection.publisherBuilder().exchange(doesNotExist).build())
         .isInstanceOf(AmqpEntityDoesNotExistException.class)
-        .hasMessageContaining(doesNotExist);
+        .hasMessageContaining(doesNotExist)
+        .satisfies(e -> {
+          AmqpException amqpException = (AmqpException) e;
+          assertThat(amqpException.errorCondition()).isEqualTo(ExceptionUtils.ERROR_NOT_FOUND);
+          assertThat(amqpException.errorDescription()).contains(doesNotExist);
+        });
   }
 
   @Test
@@ -386,7 +392,9 @@ public class AmqpTest {
             assertThat(e)
                 .isInstanceOf(AmqpEntityDoesNotExistException.class)
                 .hasMessageContaining(name)
-                .hasMessageContaining(ExceptionUtils.ERROR_NOT_FOUND));
+                .hasMessageContaining(ExceptionUtils.ERROR_NOT_FOUND)
+                .extracting(t -> ((AmqpException) t).errorCondition())
+                .isEqualTo(ExceptionUtils.ERROR_NOT_FOUND));
   }
 
   @Test
@@ -486,6 +494,25 @@ public class AmqpTest {
                 .build())
         .isInstanceOf(AmqpEntityDoesNotExistException.class)
         .hasMessageContaining(doesNotExist);
+  }
+
+  @Test
+  void consumerShouldThrowWhenExclusiveQueueBelongsToAnotherConnection() {
+    connection.management().queue(name).exclusive(true).declare();
+    try (Connection otherConnection = environment.connectionBuilder().build()) {
+      assertThatThrownBy(() ->
+              otherConnection
+                  .consumerBuilder()
+                  .queue(name)
+                  .messageHandler((ctx, msg) -> {})
+                  .build())
+          .isInstanceOfSatisfying(
+              AmqpResourceClosedException.class,
+              e -> {
+                assertThat(e.errorCondition()).isEqualTo("amqp:resource-locked");
+                assertThat(e.errorDescription()).contains(name);
+              });
+    }
   }
 
   @Test
@@ -840,7 +867,12 @@ public class AmqpTest {
             .isInstanceOf(AmqpMessageRejectedException.class)
             .hasMessageContaining(q)
             .hasMessageContaining("exceeded")
-            .hasMessageContaining("length");
+            .hasMessageContaining("length")
+            .satisfies(e -> {
+              AmqpException amqpException = (AmqpException) e;
+              assertThat(amqpException.errorCondition()).isEqualTo("amqp:resource-limit-exceeded");
+              assertThat(amqpException.errorDescription()).contains(q);
+            });
       }
     } finally {
       management.queueDelete(q);

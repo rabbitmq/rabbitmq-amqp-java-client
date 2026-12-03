@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLException;
 import org.apache.qpid.protonj2.client.ErrorCondition;
 import org.apache.qpid.protonj2.client.exceptions.ClientConnectionRemotelyClosedException;
+import org.apache.qpid.protonj2.client.exceptions.ClientConnectionSecurityException;
 import org.apache.qpid.protonj2.client.exceptions.ClientException;
 import org.apache.qpid.protonj2.client.exceptions.ClientIllegalStateException;
 import org.apache.qpid.protonj2.client.exceptions.ClientLinkRemotelyClosedException;
@@ -101,6 +102,59 @@ public class ExceptionUtilsTest {
     assertThat(convert(new ClientMessageFormatViolationException("Message size exceeds limit")))
         .isInstanceOf(AmqpException.AmqpInvalidMessageException.class)
         .hasCauseInstanceOf(ClientMessageFormatViolationException.class);
+  }
+
+  @Test
+  void errorConditionShouldBeExposed() {
+    ErrorCondition notFound = ErrorCondition.create(ERROR_NOT_FOUND, "no queue 'q'", null);
+    assertThat(convert(new ClientLinkRemotelyClosedException("", notFound)))
+        .isInstanceOf(AmqpException.AmqpEntityDoesNotExistException.class)
+        .returns(ERROR_NOT_FOUND, AmqpException::errorCondition)
+        .returns("no queue 'q'", AmqpException::errorDescription);
+    assertThat(
+            convert(
+                new ClientIllegalStateException(
+                    "The Sender was explicitly closed",
+                    new ClientLinkRemotelyClosedException("", notFound))))
+        .isInstanceOf(AmqpException.AmqpEntityDoesNotExistException.class)
+        .returns(ERROR_NOT_FOUND, AmqpException::errorCondition)
+        .returns("no queue 'q'", AmqpException::errorDescription);
+    assertThat(
+            convert(
+                new ClientSessionRemotelyClosedException(
+                    "", errorCondition(ERROR_UNAUTHORIZED_ACCESS))))
+        .isInstanceOf(AmqpException.AmqpSecurityException.class)
+        .returns(ERROR_UNAUTHORIZED_ACCESS, AmqpException::errorCondition)
+        .returns(null, AmqpException::errorDescription);
+    assertThat(
+            convert(
+                new ClientConnectionRemotelyClosedException(
+                    "", errorCondition("amqp:connection:forced"))))
+        .isInstanceOf(AmqpConnectionException.class)
+        .returns("amqp:connection:forced", AmqpException::errorCondition);
+    assertThat(
+            convert(
+                new ClientConnectionSecurityException(
+                    "", errorCondition(ERROR_UNAUTHORIZED_ACCESS))))
+        .isInstanceOf(AmqpException.AmqpSecurityException.class)
+        .returns(ERROR_UNAUTHORIZED_ACCESS, AmqpException::errorCondition);
+    assertThat(convert(new ClientConnectionSecurityException("SASL failure")))
+        .isInstanceOf(AmqpException.AmqpSecurityException.class)
+        .returns(null, AmqpException::errorCondition);
+    assertThat(convert(new ClientLinkRemotelyClosedException("")))
+        .returns(null, AmqpException::errorCondition)
+        .returns(null, AmqpException::errorDescription);
+    assertThat(convert(new ClientException("")))
+        .returns(null, AmqpException::errorCondition)
+        .returns(null, AmqpException::errorDescription);
+    assertThat(new AmqpException("foo"))
+        .returns(null, AmqpException::errorCondition)
+        .returns(null, AmqpException::errorDescription);
+    assertThat(
+            new AmqpException.AmqpMessageRejectedException(
+                "rejected", "amqp:precondition-failed", "queue full"))
+        .returns("amqp:precondition-failed", AmqpException::errorCondition)
+        .returns("queue full", AmqpException::errorDescription);
   }
 
   @Test

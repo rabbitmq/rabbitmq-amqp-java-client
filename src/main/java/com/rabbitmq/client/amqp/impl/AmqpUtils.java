@@ -77,7 +77,9 @@ final class AmqpUtils {
           new AmqpException.AmqpMessageRejectedException(
               rejected.getDescription() == null
                   ? "Message has been rejected"
-                  : rejected.getDescription());
+                  : rejected.getDescription(),
+              rejected.getCondition(),
+              rejected.getDescription());
     }
     return result;
   }

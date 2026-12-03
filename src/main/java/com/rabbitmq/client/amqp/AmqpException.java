@@ -20,16 +20,69 @@ package com.rabbitmq.client.amqp;
 /** Exception classes. */
 public class AmqpException extends RuntimeException {
 
+  private final String errorCondition;
+  private final String errorDescription;
+
   public AmqpException(Throwable cause) {
     super(cause);
+    this.errorCondition = null;
+    this.errorDescription = null;
   }
 
   public AmqpException(String format, Object... args) {
     super(args.length == 0 ? format : String.format(format, args));
+    this.errorCondition = null;
+    this.errorDescription = null;
   }
 
   public AmqpException(String message, Throwable cause) {
+    this(message, cause, null, null);
+  }
+
+  /**
+   * Constructor with the AMQP error the broker sent with the failure.
+   *
+   * @param message exception message
+   * @param cause cause
+   * @param errorCondition AMQP error condition, can be <code>null</code>
+   * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+   * @since 1.8.0
+   */
+  public AmqpException(
+      String message, Throwable cause, String errorCondition, String errorDescription) {
     super(message, cause);
+    this.errorCondition = errorCondition;
+    this.errorDescription = errorDescription;
+  }
+
+  /**
+   * The AMQP error condition the broker sent with the failure, if any.
+   *
+   * <p>This is the symbolic value of the error the broker attached when it closed the link, the
+   * session, or the connection, or when it rejected a published message, e.g. <code>
+   * amqp:not-found</code>, <code>amqp:unauthorized-access</code>, <code>amqp:resource-locked
+   * </code>.
+   *
+   * <p>The value is <code>null</code> when the failure does not come with an AMQP error condition,
+   * e.g. for a client-side failure or for an error response to a management operation.
+   *
+   * @return the AMQP error condition, or <code>null</code> if not available
+   * @see #errorDescription()
+   * @since 1.8.0
+   */
+  public String errorCondition() {
+    return this.errorCondition;
+  }
+
+  /**
+   * The description of the AMQP error condition the broker sent with the failure, if any.
+   *
+   * @return the description of the AMQP error condition, or <code>null</code> if not available
+   * @see #errorCondition()
+   * @since 1.8.0
+   */
+  public String errorDescription() {
+    return this.errorDescription;
   }
 
   /** Exception related to connectivity problems. */
@@ -37,6 +90,20 @@ public class AmqpException extends RuntimeException {
 
     public AmqpConnectionException(String message, Throwable cause) {
       super(message, cause);
+    }
+
+    /**
+     * Constructor with the AMQP error the broker sent with the failure.
+     *
+     * @param message exception message
+     * @param cause cause
+     * @param errorCondition AMQP error condition, can be <code>null</code>
+     * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+     * @since 1.8.0
+     */
+    public AmqpConnectionException(
+        String message, Throwable cause, String errorCondition, String errorDescription) {
+      super(message, cause, errorCondition, errorDescription);
     }
   }
 
@@ -50,6 +117,20 @@ public class AmqpException extends RuntimeException {
     public AmqpSecurityException(Throwable cause) {
       super(cause);
     }
+
+    /**
+     * Constructor with the AMQP error the broker sent with the failure.
+     *
+     * @param message exception message
+     * @param cause cause
+     * @param errorCondition AMQP error condition, can be <code>null</code>
+     * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+     * @since 1.8.0
+     */
+    public AmqpSecurityException(
+        String message, Throwable cause, String errorCondition, String errorDescription) {
+      super(message, cause, errorCondition, errorDescription);
+    }
   }
 
   /** Exception thrown when an entity (exchange, queue) does not exit. */
@@ -61,6 +142,20 @@ public class AmqpException extends RuntimeException {
 
     public AmqpEntityDoesNotExistException(String message) {
       super(message);
+    }
+
+    /**
+     * Constructor with the AMQP error the broker sent with the failure.
+     *
+     * @param message exception message
+     * @param cause cause
+     * @param errorCondition AMQP error condition, can be <code>null</code>
+     * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+     * @since 1.8.0
+     */
+    public AmqpEntityDoesNotExistException(
+        String message, Throwable cause, String errorCondition, String errorDescription) {
+      super(message, cause, errorCondition, errorDescription);
     }
   }
 
@@ -78,6 +173,20 @@ public class AmqpException extends RuntimeException {
     public AmqpResourceInvalidStateException(String message, Throwable cause) {
       super(message, cause);
     }
+
+    /**
+     * Constructor with the AMQP error the broker sent with the failure.
+     *
+     * @param message exception message
+     * @param cause cause
+     * @param errorCondition AMQP error condition, can be <code>null</code>
+     * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+     * @since 1.8.0
+     */
+    public AmqpResourceInvalidStateException(
+        String message, Throwable cause, String errorCondition, String errorDescription) {
+      super(message, cause, errorCondition, errorDescription);
+    }
   }
 
   /** Exception thrown when a resource is not usable because it is closed. */
@@ -90,6 +199,20 @@ public class AmqpException extends RuntimeException {
     public AmqpResourceClosedException(String message, Throwable cause) {
       super(message, cause);
     }
+
+    /**
+     * Constructor with the AMQP error the broker sent with the failure.
+     *
+     * @param message exception message
+     * @param cause cause
+     * @param errorCondition AMQP error condition, can be <code>null</code>
+     * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+     * @since 1.8.0
+     */
+    public AmqpResourceClosedException(
+        String message, Throwable cause, String errorCondition, String errorDescription) {
+      super(message, cause, errorCondition, errorDescription);
+    }
   }
 
   /**
@@ -101,6 +224,19 @@ public class AmqpException extends RuntimeException {
 
     public AmqpMessageRejectedException(String message) {
       super(message);
+    }
+
+    /**
+     * Constructor with the error of the rejected outcome.
+     *
+     * @param message exception message
+     * @param errorCondition AMQP error condition, can be <code>null</code>
+     * @param errorDescription description of the AMQP error condition, can be <code>null</code>
+     * @since 1.8.0
+     */
+    public AmqpMessageRejectedException(
+        String message, String errorCondition, String errorDescription) {
+      super(message, null, errorCondition, errorDescription);
     }
   }
 
