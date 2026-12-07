@@ -1285,17 +1285,12 @@ public class AmqpTest {
             })
             .build();
     Message message = publisher.message().toAddress().exchange(name).message();
-    // the broker detaches the link, the next publish call fails
-    waitAtMost(() -> {
-      try {
-        publisher.publish(message, null);
-        return false;
-      } catch (AmqpEntityDoesNotExistException e) {
-        return true;
-      }
-    });
+    publisher.publish(message, null);
+    // the broker detaches the link, the publisher is closed without another publish call
     assertThat(closedSync).completes();
     assertThat(closeCause.get()).isInstanceOf(AmqpEntityDoesNotExistException.class);
+    assertThatThrownBy(() -> publisher.publish(message, null))
+        .isInstanceOf(AmqpEntityDoesNotExistException.class);
   }
 
   @ParameterizedTest

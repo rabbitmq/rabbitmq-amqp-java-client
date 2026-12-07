@@ -237,7 +237,7 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
     try {
       Sender s =
           address == null
-              ? session.openAnonymousSender(new SenderOptions().deliveryMode(deliveryMode))
+              ? session.openAnonymousSender(senderOptions)
               : session.openSender(address, senderOptions);
       return ExceptionUtils.wrapGet(s.openFuture());
     } catch (ClientException e) {
