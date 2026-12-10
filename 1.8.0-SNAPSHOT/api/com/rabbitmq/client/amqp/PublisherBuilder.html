@@ -58,7 +58,13 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#listeners(com.rabbitmq.client.amqp.Resource.StateListener...)" tabindex="0">listeners(Resource.StateListener...)</a></li>
-<li><a href="#publishTimeout(java.time.Duration)" tabindex="0">publishTimeout(Duration)</a></li>
+<li><a href="#publishTimeout(java.time.Duration)" tabindex="0">publishTimeout(Duration)</a>
+<ol class="toc-list">
+<li><a href="#how-it-works--heading" tabindex="0">How it works:</a></li>
+<li><a href="#performance-vs-reliability--heading" tabindex="0">Performance vs. Reliability:</a></li>
+</ol>
+</li>
+<li><a href="#preSettled()" tabindex="0">preSettled()</a></li>
 <li><a href="#build()" tabindex="0">build()</a></li>
 </ol>
 </li>
@@ -105,8 +111,14 @@ extends <a href="AddressBuilder.html" title="interface in com.rabbitmq.client.am
 <div class="block">Add <a href="Resource.StateListener.html" title="interface in com.rabbitmq.client.amqp"><code>Resource.StateListener</code></a>s to the publisher.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="PublisherBuilder.html" title="interface in com.rabbitmq.client.amqp">PublisherBuilder</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#publishTimeout(java.time.Duration)" class="member-name-link">publishTimeout</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/time/Duration.html" title="class or interface in java.time" class="external-link">Duration</a>&nbsp;timeout)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#preSettled()" class="member-name-link">preSettled</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="block">Configures the link to use <b>At-Most-Once</b> delivery by sending messages in a "pre-settled"
+state.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="PublisherBuilder.html" title="interface in com.rabbitmq.client.amqp">PublisherBuilder</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#publishTimeout(java.time.Duration)" class="member-name-link">publishTimeout</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/time/Duration.html" title="class or interface in java.time" class="external-link">Duration</a>&nbsp;timeout)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">The timeout to wait for a response from the broker.</div>
 </div>
 </div>
@@ -152,6 +164,51 @@ extends <a href="AddressBuilder.html" title="interface in com.rabbitmq.client.am
 <dd><code>timeout</code> - publish timeout</dd>
 <dt>Returns:</dt>
 <dd>this builder instance</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="preSettled()">
+<h3>preSettled</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="return-type"><a href="PublisherBuilder.html" title="interface in com.rabbitmq.client.amqp">PublisherBuilder</a></span>&nbsp;<span class="element-name">preSettled</span>()</div>
+<div class="block">Configures the link to use <b>At-Most-Once</b> delivery by sending messages in a "pre-settled"
+state.
+
+<p>By default, this library uses <b>At-Least-Once</b> delivery, meaning the broker sends back
+an outcome (accepted, rejected, released) for each message and the library invokes the publish
+<a href="Publisher.Callback.html" title="interface in com.rabbitmq.client.amqp"><code>Publisher.Callback</code></a> with it. Calling this method changes that behavior.
+
+<h3 id="how-it-works--heading">How it works:</h3>
+
+<p>When enabled, the library sends each message already settled. The broker does not send any
+outcome (disposition frame) back, so <b>no outcome is reported</b> to the application: the
+library <b>never</b> invokes the callback passed to <a href="Publisher.html#publish(com.rabbitmq.client.amqp.Message,com.rabbitmq.client.amqp.Publisher.Callback)"><code>Publisher.publish(Message, Publisher.Callback)</code></a>, which can be <code>null</code>. This includes messages the broker drops,
+e.g. because they are unroutable or the target queue is full.
+
+<h3 id="performance-vs-reliability--heading">Performance vs. Reliability:</h3>
+
+<ul>
+  <li><b>Performance:</b> This is the fastest publishing mode. It eliminates the disposition
+      frames from the broker and their processing in the library.
+  <li><b>Reliability:</b> The application does not learn if the broker accepted, rejected or
+      could not route a message. If the connection fails before the broker has processed a
+      message, the message is lost.
+</ul>
+
+<p>Errors detected when the message is sent (e.g. the publisher is closed or the publish
+timeout expires while waiting for link credit) are still thrown by <a href="Publisher.html#publish(com.rabbitmq.client.amqp.Message,com.rabbitmq.client.amqp.Publisher.Callback)"><code>Publisher.publish(Message, Publisher.Callback)</code></a>. The broker reports some failures only by
+detaching the link (e.g. a message sent with an anonymous publisher to an exchange that does
+not exist), the publisher is then closed.
+
+<p>Use this for high-throughput data where the loss of an occasional message is acceptable
+(e.g., log streaming, sensor telemetry).</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>this builder instance</dd>
+<dt>Since:</dt>
+<dd>1.8.0</dd>
 </dl>
 </div>
 </section>

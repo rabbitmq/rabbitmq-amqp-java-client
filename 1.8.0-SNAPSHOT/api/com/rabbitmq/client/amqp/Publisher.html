@@ -214,11 +214,20 @@ be modified or even reused.</div>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="return-type">void</span>&nbsp;<span class="element-name">publish</span><wbr><span class="parameters">(<a href="Message.html" title="interface in com.rabbitmq.client.amqp">Message</a>&nbsp;message,
  <a href="Publisher.Callback.html" title="interface in com.rabbitmq.client.amqp">Publisher.Callback</a>&nbsp;callback)</span></div>
-<div class="block">Publish a message.</div>
+<div class="block">Publish a message.
+
+<p>A publisher configured with <a href="PublisherBuilder.html#preSettled()"><code>PublisherBuilder.preSettled()</code></a> reports no outcome: it
+never invokes the callback, which can then be <code>null</code>.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>message</code> - message to publish</dd>
 <dd><code>callback</code> - asynchronous callback for broker message processing feedback</dd>
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="PublisherBuilder.html#preSettled()"><code>PublisherBuilder.preSettled()</code></a></li>
+</ul>
+</dd>
 </dl>
 </div>
 </section>
