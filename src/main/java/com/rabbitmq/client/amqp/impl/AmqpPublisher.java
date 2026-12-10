@@ -65,6 +65,7 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
   private final Function<Message, Tracker> publishCall;
   private final DefaultAddressBuilder.DestinationSpec destinationSpec;
   private final Duration publishTimeout;
+  private final boolean preSettled;
   private final SessionHandler sessionHandler;
   private volatile ObservationCollector.ConnectionInfo connectionInfo;
   private final java.util.function.Consumer<ClientException> nativeCloseHandler;
@@ -77,6 +78,7 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
     this.destinationSpec = builder.destination();
     this.connection = builder.connection();
     this.publishTimeout = builder.publishTimeout();
+    this.preSettled = builder.isPreSettled();
     this.sessionHandler = this.connection.createSessionHandler();
     this.nativeCloseHandler =
         e -> {
@@ -87,7 +89,11 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
         };
     this.sender =
         this.createSender(
-            sessionHandler.session(), this.address, this.publishTimeout, this.nativeCloseHandler);
+            sessionHandler.session(),
+            this.address,
+            this.publishTimeout,
+            this.preSettled,
+            this.nativeCloseHandler);
     this.metricsCollector = this.connection.metricsCollector();
     this.observationCollector = this.connection.observationCollector();
     this.state(OPEN);
@@ -136,25 +142,27 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
             message,
             this.connectionInfo,
             publishCall);
-    tracker
-        .settlementFuture()
-        .handleAsync(
-            (t, ex) -> {
-              Status status;
-              if (ex == null) {
-                DeliveryState remoteDelState = t.remoteState();
-                status = AmqpUtils.mapDeliveryState(remoteDelState);
-                ex = AmqpUtils.maybeMapToRejectedException(remoteDelState);
-              } else {
-                status = Status.REJECTED;
-                ex = ExceptionUtils.convertPublishFailure(ex);
-              }
-              DefaultContext defaultContext = new DefaultContext(message, status, ex);
-              this.metricsCollector.publishDisposition(mapToPublishDisposition(status));
-              callback.handle(defaultContext);
-              return null;
-            },
-            this.executorService);
+    if (!this.preSettled) {
+      tracker
+          .settlementFuture()
+          .handleAsync(
+              (t, ex) -> {
+                Status status;
+                if (ex == null) {
+                  DeliveryState remoteDelState = t.remoteState();
+                  status = AmqpUtils.mapDeliveryState(remoteDelState);
+                  ex = AmqpUtils.maybeMapToRejectedException(remoteDelState);
+                } else {
+                  status = Status.REJECTED;
+                  ex = ExceptionUtils.convertPublishFailure(ex);
+                }
+                DefaultContext defaultContext = new DefaultContext(message, status, ex);
+                this.metricsCollector.publishDisposition(mapToPublishDisposition(status));
+                callback.handle(defaultContext);
+                return null;
+              },
+              this.executorService);
+    }
     this.metricsCollector.publish();
   }
 
@@ -174,6 +182,7 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
             this.sessionHandler.sessionNoCheck(),
             this.address,
             this.publishTimeout,
+            this.preSettled,
             this.nativeCloseHandler);
 
     // Check again after sender creation
@@ -211,10 +220,12 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
       Session session,
       String address,
       Duration publishTimeout,
+      boolean preSettled,
       Consumer<ClientException> nativeCloseHandler) {
+    DeliveryMode deliveryMode = preSettled ? DeliveryMode.AT_MOST_ONCE : DeliveryMode.AT_LEAST_ONCE;
     SenderOptions senderOptions =
         new SenderOptions()
-            .deliveryMode(DeliveryMode.AT_LEAST_ONCE)
+            .deliveryMode(deliveryMode)
             .sendTimeout(
                 publishTimeout.isNegative()
                     ? ConnectionOptions.INFINITE
@@ -223,7 +234,7 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
     try {
       Sender s =
           address == null
-              ? session.openAnonymousSender()
+              ? session.openAnonymousSender(senderOptions)
               : session.openSender(address, senderOptions);
       return ExceptionUtils.wrapGet(s.openFuture());
     } catch (ClientException e) {

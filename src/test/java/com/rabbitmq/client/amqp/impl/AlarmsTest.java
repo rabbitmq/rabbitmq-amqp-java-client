@@ -24,13 +24,16 @@ import static java.util.stream.IntStream.range;
 import com.rabbitmq.client.amqp.AmqpException;
 import com.rabbitmq.client.amqp.Connection;
 import com.rabbitmq.client.amqp.Consumer;
+import com.rabbitmq.client.amqp.Message;
 import com.rabbitmq.client.amqp.Publisher;
+import com.rabbitmq.client.amqp.PublisherBuilder;
 import com.rabbitmq.client.amqp.impl.TestUtils.DisabledIfRabbitMqCtlNotSet;
 import com.rabbitmq.client.amqp.impl.TestUtils.Sync;
 import java.time.Duration;
+import java.util.function.Supplier;
 import org.apache.qpid.protonj2.client.exceptions.ClientSendTimedOutException;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @AmqpTestInfrastructure
 @DisabledIfRabbitMqCtlNotSet
@@ -39,22 +42,27 @@ public class AlarmsTest {
   Connection connection;
 
   @ParameterizedTest
-  @ValueSource(strings = {"disk", "memory"})
-  void alarmShouldBlockPublisher(String alarmType) throws Exception {
+  @CsvSource({"disk,false", "disk,true", "memory,false", "memory,true"})
+  void alarmShouldBlockPublisher(String alarmType, boolean anonymous) throws Exception {
     String q = connection.management().queue().exclusive(true).declare().name();
-    Publisher publisher =
-        connection.publisherBuilder().queue(q).publishTimeout(Duration.ofMillis(100)).build();
+    PublisherBuilder builder = connection.publisherBuilder().publishTimeout(Duration.ofMillis(100));
+    Publisher publisher = anonymous ? builder.build() : builder.queue(q).build();
+    Supplier<Message> messageFactory =
+        () -> {
+          Message message = publisher.message();
+          return anonymous ? message.toAddress().queue(q).message() : message;
+        };
     int messageCount = 100;
     Sync publishSync = sync(messageCount);
     range(0, messageCount)
-        .forEach(ignored -> publisher.publish(publisher.message(), ctx -> publishSync.down()));
+        .forEach(ignored -> publisher.publish(messageFactory.get(), ctx -> publishSync.down()));
     Assertions.assertThat(publishSync).completes();
     Sync consumeSync = sync(messageCount);
     try (AutoCloseable ignored = alarm(alarmType)) {
       Sync publishTimeoutSync = sync();
       submitTask(() -> {
         try {
-          publisher.publish(publisher.message(), ctx -> {});
+          publisher.publish(messageFactory.get(), ctx -> {});
         } catch (AmqpException e) {
           if (e.getCause() instanceof ClientSendTimedOutException) publishTimeoutSync.down();
         }
@@ -80,7 +88,7 @@ public class AlarmsTest {
     }
 
     range(0, messageCount)
-        .forEach(ignored -> publisher.publish(publisher.message(), ctx -> publishSync.down()));
+        .forEach(ignored -> publisher.publish(messageFactory.get(), ctx -> publishSync.down()));
     Assertions.assertThat(publishSync).completes();
     Assertions.assertThat(consumeSync).completes();
   }

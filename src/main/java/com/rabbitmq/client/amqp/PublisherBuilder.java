@@ -39,6 +39,46 @@ public interface PublisherBuilder extends AddressBuilder<PublisherBuilder> {
   PublisherBuilder publishTimeout(Duration timeout);
 
   /**
+   * Configures the link to use <b>At-Most-Once</b> delivery by sending messages in a "pre-settled"
+   * state.
+   *
+   * <p>By default, this library uses <b>At-Least-Once</b> delivery, meaning the broker sends back
+   * an outcome (accepted, rejected, released) for each message and the library invokes the publish
+   * {@link Publisher.Callback} with it. Calling this method changes that behavior.
+   *
+   * <h3>How it works:</h3>
+   *
+   * <p>When enabled, the library sends each message already settled. The broker does not send any
+   * outcome (disposition frame) back, so <b>no outcome is reported</b> to the application: the
+   * library <b>never</b> invokes the callback passed to {@link Publisher#publish(Message,
+   * Publisher.Callback)}, which can be <code>null</code>. This includes messages the broker drops,
+   * e.g. because they are unroutable or the target queue is full.
+   *
+   * <h3>Performance vs. Reliability:</h3>
+   *
+   * <ul>
+   *   <li><b>Performance:</b> This is the fastest publishing mode. It eliminates the disposition
+   *       frames from the broker and their processing in the library.
+   *   <li><b>Reliability:</b> The application does not learn if the broker accepted, rejected or
+   *       could not route a message. If the connection fails before the broker has processed a
+   *       message, the message is lost.
+   * </ul>
+   *
+   * <p>Errors detected when the message is sent (e.g. the publisher is closed or the publish
+   * timeout expires while waiting for link credit) are still thrown by {@link
+   * Publisher#publish(Message, Publisher.Callback)}. The broker reports some failures only by
+   * detaching the link (e.g. a message sent with an anonymous publisher to an exchange that does
+   * not exist), the publisher is then closed.
+   *
+   * <p>Use this for high-throughput data where the loss of an occasional message is acceptable
+   * (e.g., log streaming, sensor telemetry).
+   *
+   * @return this builder instance
+   * @since 1.8.0
+   */
+  PublisherBuilder preSettled();
+
+  /**
    * Build the configured instance.
    *
    * @return

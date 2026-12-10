@@ -56,6 +56,7 @@ import com.rabbitmq.client.amqp.Environment;
 import com.rabbitmq.client.amqp.Management;
 import com.rabbitmq.client.amqp.Message;
 import com.rabbitmq.client.amqp.Publisher;
+import com.rabbitmq.client.amqp.PublisherBuilder;
 import com.rabbitmq.client.amqp.Resource;
 import com.rabbitmq.client.amqp.impl.TestConditions.BrokerVersionAtLeast;
 import com.rabbitmq.client.amqp.impl.TestUtils.DisabledIfAddressV1Permitted;
@@ -77,6 +78,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -1230,6 +1232,68 @@ public class AmqpTest {
 
     consumer.close();
     assertThat(connection.management().queueInfo(name)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void publisherPreSettled(boolean anonymous) {
+    connection.management().queue(name).exclusive(true).declare();
+    int messageCount = 100;
+    PublisherBuilder builder = connection.publisherBuilder().preSettled();
+    Publisher publisher = anonymous ? builder.build() : builder.queue(name).build();
+    Function<Integer, Message> messageFactory =
+        i -> {
+          Message message = publisher.message(String.valueOf(i).getBytes(UTF_8));
+          return anonymous ? message.toAddress().queue(name).message() : message;
+        };
+    AtomicInteger callbackCount = new AtomicInteger();
+    range(0, messageCount)
+        .forEach(i ->
+            publisher.publish(
+                messageFactory.apply(i),
+                i % 2 == 0 ? null : ctx -> callbackCount.incrementAndGet()));
+
+    Set<String> received = ConcurrentHashMap.newKeySet();
+    Sync consumeSync = sync(messageCount);
+    connection
+        .consumerBuilder()
+        .queue(name)
+        .messageHandler((ctx, msg) -> {
+          received.add(new String(msg.body(), UTF_8));
+          ctx.accept();
+          consumeSync.down();
+        })
+        .build();
+    assertThat(consumeSync).completes();
+    assertThat(received).hasSize(messageCount);
+    assertThat(callbackCount).hasValue(0);
+  }
+
+  @Test
+  void preSettledAnonymousPublisherShouldBeClosedWhenTargetExchangeDoesNotExist() {
+    AtomicReference<Throwable> closeCause = new AtomicReference<>();
+    Sync closedSync = sync();
+    Publisher publisher =
+        connection
+            .publisherBuilder()
+            .preSettled()
+            .listeners(ctx -> {
+              if (ctx.currentState() == Resource.State.CLOSED) {
+                closeCause.set(ctx.failureCause());
+                closedSync.down();
+              }
+            })
+            .build();
+    Message message = publisher.message().toAddress().exchange(name).message();
+    publisher.publish(message, null);
+    // the broker detaches the link, the publisher is closed without another publish call
+    assertThat(closedSync).completes();
+    assertThat(closeCause.get())
+        .isInstanceOf(AmqpEntityDoesNotExistException.class)
+        .extracting(t -> ((AmqpException) t).errorCondition())
+        .isEqualTo(ExceptionUtils.ERROR_NOT_FOUND);
+    assertThatThrownBy(() -> publisher.publish(message, null))
+        .isInstanceOf(AmqpEntityDoesNotExistException.class);
   }
 
   @ParameterizedTest

@@ -283,6 +283,20 @@ abstract class Cli {
             + "\") =/= nomatch].'");
   }
 
+  // returns the sender settle mode of the links publishing to the queue, e.g. "[settled]"
+  static String publisherSettleModes(String queue) {
+    return rabbitmqctl(
+            "eval '[proplists:get_value(snd_settle_mode, L) "
+                + "|| P <- rabbit_amqp_session:list_local(), "
+                + "{ok, I} <- [rabbit_amqp_session:info(P)], "
+                + "L <- proplists:get_value(incoming_links, I), "
+                + "proplists:get_value(target_address, L) =:= <<\"/queues/"
+                + UriUtils.encodePathSegment(queue)
+                + "\">>].'")
+        .output()
+        .trim();
+  }
+
   private static void quorumQueueServersCommand(String queue, String function) {
     rabbitmqctl(
         "eval '{ok, Q} = rabbit_amqqueue:lookup(rabbit_misc:r(<<\"/\">>, queue, <<\""

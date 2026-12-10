@@ -53,8 +53,12 @@ public interface Publisher extends AutoCloseable, Resource {
   /**
    * Publish a message.
    *
+   * <p>A publisher configured with {@link PublisherBuilder#preSettled()} reports no outcome: it
+   * never invokes the callback, which can then be <code>null</code>.
+   *
    * @param message message to publish
    * @param callback asynchronous callback for broker message processing feedback
+   * @see PublisherBuilder#preSettled()
    */
   void publish(Message message, Callback callback);
 
