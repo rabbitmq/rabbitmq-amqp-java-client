@@ -1288,7 +1288,10 @@ public class AmqpTest {
     publisher.publish(message, null);
     // the broker detaches the link, the publisher is closed without another publish call
     assertThat(closedSync).completes();
-    assertThat(closeCause.get()).isInstanceOf(AmqpEntityDoesNotExistException.class);
+    assertThat(closeCause.get())
+        .isInstanceOf(AmqpEntityDoesNotExistException.class)
+        .extracting(t -> ((AmqpException) t).errorCondition())
+        .isEqualTo(ExceptionUtils.ERROR_NOT_FOUND);
     assertThatThrownBy(() -> publisher.publish(message, null))
         .isInstanceOf(AmqpEntityDoesNotExistException.class);
   }

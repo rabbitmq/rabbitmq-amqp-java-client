@@ -238,6 +238,46 @@ public class AmqpConnectionRecoveryTest {
   }
 
   @Test
+  void preSettledPublisherShouldUseSettledLinkAfterRecovery(TestInfo info) {
+    String preSettledQ = name(info);
+    String defaultQ = name(info);
+    String connectionName = UUID.randomUUID().toString();
+    AmqpConnectionBuilder builder =
+        (AmqpConnectionBuilder)
+            new AmqpConnectionBuilder(environment)
+                .name(connectionName)
+                .recovery()
+                .backOffDelayPolicy(BACK_OFF_DELAY_POLICY)
+                .connectionBuilder();
+    try (Connection c = new AmqpConnection(builder)) {
+      try {
+        c.management().queue(preSettledQ).declare();
+        c.management().queue(defaultQ).declare();
+        TestUtils.Sync recoveredSync = TestUtils.sync(2);
+        Resource.StateListener recoveredListener =
+            context -> {
+              if (context.previousState() == RECOVERING && context.currentState() == OPEN) {
+                recoveredSync.down();
+              }
+            };
+        c.publisherBuilder().queue(preSettledQ).preSettled().listeners(recoveredListener).build();
+        c.publisherBuilder().queue(defaultQ).listeners(recoveredListener).build();
+        // the broker knows the settle mode the client requested for the link
+        assertThat(Cli.publisherSettleModes(preSettledQ)).isEqualTo("[settled]");
+        assertThat(Cli.publisherSettleModes(defaultQ)).isEqualTo("[unsettled]");
+
+        Cli.closeConnection(connectionName);
+        assertThat(recoveredSync).completes();
+        assertThat(Cli.publisherSettleModes(preSettledQ)).isEqualTo("[settled]");
+        assertThat(Cli.publisherSettleModes(defaultQ)).isEqualTo("[unsettled]");
+      } finally {
+        c.management().queueDelete(preSettledQ);
+        c.management().queueDelete(defaultQ);
+      }
+    }
+  }
+
+  @Test
   void connectionShouldRecoverWhenBrokerEndsSessionOnConsumerDetach(TestInfo info) {
     String downQ = name(info) + "-down";
     String q = name(info);

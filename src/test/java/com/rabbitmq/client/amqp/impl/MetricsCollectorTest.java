@@ -23,6 +23,7 @@ import static com.rabbitmq.client.amqp.metrics.MetricsCollector.ConsumeDispositi
 import static com.rabbitmq.client.amqp.metrics.MetricsCollector.ConsumeDisposition.REQUEUED;
 import static com.rabbitmq.client.amqp.metrics.MetricsCollector.PublishDisposition.RELEASED;
 import static java.lang.String.format;
+import static java.util.stream.IntStream.range;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
@@ -191,6 +192,31 @@ public class MetricsCollectorTest {
     verify(metricsCollector, times(2)).closePublisher();
     verify(metricsCollector, times(2)).closeConsumer();
     verify(metricsCollector, times(2)).closeConnection();
+  }
+
+  @Test
+  void preSettledPublishingShouldCollectPublishButNoDispositions() {
+    try (Environment environment =
+        TestUtils.environmentBuilder().metricsCollector(metricsCollector).build()) {
+      Connection c = environment.connectionBuilder().build();
+      String q = c.management().queue().exclusive(true).declare().name();
+      Publisher publisher = c.publisherBuilder().queue(q).preSettled().build();
+      int messageCount = 10;
+      range(0, messageCount).forEach(ignored -> publisher.publish(publisher.message(), null));
+      verify(metricsCollector, times(messageCount)).publish();
+
+      CountDownLatch consumed = new CountDownLatch(messageCount);
+      c.consumerBuilder()
+          .queue(q)
+          .messageHandler((ctx, msg) -> {
+            ctx.accept();
+            consumed.countDown();
+          })
+          .build();
+      // the broker has processed the messages, so a disposition would have arrived by now
+      assertThat(consumed).completes();
+      verify(metricsCollector, never()).publishDisposition(any());
+    }
   }
 
   private static Resource.StateListener recoveredListener(CountDownLatch latch) {

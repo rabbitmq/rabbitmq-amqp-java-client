@@ -142,30 +142,27 @@ final class AmqpPublisher extends ResourceBase implements Publisher {
             message,
             this.connectionInfo,
             publishCall);
-    if (this.preSettled) {
-      // no outcome from the broker, so no callback
-      this.metricsCollector.publish();
-      return;
+    if (!this.preSettled) {
+      tracker
+          .settlementFuture()
+          .handleAsync(
+              (t, ex) -> {
+                Status status;
+                if (ex == null) {
+                  DeliveryState remoteDelState = t.remoteState();
+                  status = AmqpUtils.mapDeliveryState(remoteDelState);
+                  ex = AmqpUtils.maybeMapToRejectedException(remoteDelState);
+                } else {
+                  status = Status.REJECTED;
+                  ex = ExceptionUtils.convertPublishFailure(ex);
+                }
+                DefaultContext defaultContext = new DefaultContext(message, status, ex);
+                this.metricsCollector.publishDisposition(mapToPublishDisposition(status));
+                callback.handle(defaultContext);
+                return null;
+              },
+              this.executorService);
     }
-    tracker
-        .settlementFuture()
-        .handleAsync(
-            (t, ex) -> {
-              Status status;
-              if (ex == null) {
-                DeliveryState remoteDelState = t.remoteState();
-                status = AmqpUtils.mapDeliveryState(remoteDelState);
-                ex = AmqpUtils.maybeMapToRejectedException(remoteDelState);
-              } else {
-                status = Status.REJECTED;
-                ex = ExceptionUtils.convertPublishFailure(ex);
-              }
-              DefaultContext defaultContext = new DefaultContext(message, status, ex);
-              this.metricsCollector.publishDisposition(mapToPublishDisposition(status));
-              callback.handle(defaultContext);
-              return null;
-            },
-            this.executorService);
     this.metricsCollector.publish();
   }
 
