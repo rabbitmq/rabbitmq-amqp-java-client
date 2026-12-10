@@ -167,6 +167,12 @@ public final class ClientStreamDelivery extends ClientDeliverable<ClientStreamDe
         }
     }
 
+    void handleReceiverConnectionFailed(ClientStreamReceiver receiver) {
+        if (rawInputStream != null) {
+            rawInputStream.handleReceiverDisconnected(receiver);
+        }
+    }
+
     //----- Private stream delivery API
 
     private void autoAcceptDeliveryIfNecessary() {
@@ -356,11 +362,11 @@ public final class ClientStreamDelivery extends ClientDeliverable<ClientStreamDe
         public long skip(long amount) throws IOException {
             checkStreamStateIsValid();
 
-            long remaining = amount;
-
             if (amount <= 0) {
                 return 0;
             }
+
+            long remaining = amount;
 
             while (remaining > 0) {
                 if (buffer.isReadable()) {
@@ -432,6 +438,12 @@ public final class ClientStreamDelivery extends ClientDeliverable<ClientStreamDe
         private void handleReceiverClosed(ClientStreamReceiver receiver) {
             if (readRequest != null) {
                 readRequest.failed(new ClientResourceRemotelyClosedException("The receiver link has been remotely closed."));
+            }
+        }
+
+        private void handleReceiverDisconnected(ClientStreamReceiver receiver) {
+            if (readRequest != null) {
+                readRequest.failed(new ClientResourceRemotelyClosedException("The receiver link connection has failed."));
             }
         }
 

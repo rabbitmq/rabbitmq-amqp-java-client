@@ -58,9 +58,9 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
 
             final int count = readCount(buffer, state);
 
-            if (Integer.compareUnsigned(count, size) > 0) {
+            if (Integer.compareUnsigned(count, size) >= 0) {
                 throw new DecodeException(String.format(
-                        "Map encoded Map entries count %d is specified to be greater than the encoded " +
+                        "Map encoded Map entries count %d is specified to be greater than or equal to the encoded " +
                         "size of the map (%d)", count, Integer.toUnsignedLong(size)));
             }
 
@@ -112,6 +112,7 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
     public <KeyType> void scanKeys(ProtonBuffer buffer, DecoderState state, ScanningContext<KeyType> context, BiConsumer<KeyType, Object> matchConsumer) throws DecodeException {
         final Decoder decoder = state.getDecoder();
         final int size = readSize(buffer, state);
+        final int expectedEndPos = buffer.getReadOffset() + size;
 
         if (Integer.compareUnsigned(size, buffer.getReadableBytes()) > 0) {
             throw new DecodeException(String.format(
@@ -119,12 +120,11 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
                 "of data available (%d)", Integer.toUnsignedLong(size), buffer.getReadableBytes()));
         }
 
-        final int completionOffset = buffer.getReadOffset() + size;
         final int count = readCount(buffer, state);
 
-        if (Integer.compareUnsigned(count, size) > 0) {
+        if (Integer.compareUnsigned(count, size) >= 0) {
             throw new DecodeException(String.format(
-                    "Map encoded Map entries count %d is specified to be greater than the encoded " +
+                    "Map encoded Map entries count %d is specified to be greater than or equal to the encoded " +
                     "size of the map (%d)", count, Integer.toUnsignedLong(size)));
         }
 
@@ -139,6 +139,12 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
             for (int i = 0; i < elementCount && !context.isComplete(); ++i) {
                 final TypeDecoder<?> keyDecoder = state.getDecoder().readNextTypeDecoder(buffer, state);
                 final int keySize = keyDecoder.readSize(buffer, state);
+
+                if (Integer.compareUnsigned(keySize, buffer.getReadableBytes()) > 0) {
+                    throw new DecodeException(String.format(
+                        "Map encoded key size %d is specified to be greater than the amount " +
+                        "of data available (%d)", Integer.toUnsignedLong(keySize), buffer.getReadableBytes()));
+                }
 
                 final boolean matched = context.matches(keyDecoder, buffer, keySize, (key) -> {
                     // Consume the key without decoding.
@@ -157,8 +163,15 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
                 }
             }
 
-            // If matching stooped early ensure that the encoded contents are fully skipped.
-            buffer.setReadOffset(completionOffset);
+            // Matching can stop early leaving the position short of the map end which the
+            // forced seek below handles, however reading past the end of the map means the
+            // encoded entries exceeded the encoded size of the map and the encoding is invalid.
+            if (buffer.getReadOffset() > expectedEndPos) {
+                throw new DecodeException("Map decoding read more bytes than the encoded map size: " + size);
+            }
+
+            // If matching stopped early ensure that the encoded contents are fully skipped.
+            buffer.setReadOffset(expectedEndPos);
         } finally {
             context.reset();
         }
@@ -179,9 +192,9 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
 
             final int count = readCount(stream, state);
 
-            if (Integer.compareUnsigned(count, size) > 0) {
+            if (Integer.compareUnsigned(count, size) >= 0) {
                 throw new DecodeException(String.format(
-                        "Map encoded Map entries count %d is specified to be greater than the encoded " +
+                        "Map encoded Map entries count %d is specified to be greater than or equal to the encoded " +
                         "size of the map (%d)", Integer.toUnsignedLong(count), Integer.toUnsignedLong(size)));
             }
 
@@ -239,9 +252,9 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
 
         final int count = readCount(stream, state);
 
-        if (Integer.compareUnsigned(count, size) > 0) {
+        if (Integer.compareUnsigned(count, size) >= 0) {
             throw new DecodeException(String.format(
-                    "Map encoded Map entries count %d is specified to be greater than the encoded " +
+                    "Map encoded Map entries count %d is specified to be greater than or equal to the encoded " +
                     "size of the map (%d)", Integer.toUnsignedLong(count), Integer.toUnsignedLong(size)));
         }
 
@@ -251,11 +264,18 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
         }
 
         final int elementCount = count / 2;
+        int visited = 0;
 
         try {
-            for (int i = 0; i < elementCount && !context.isComplete(); ++i) {
+            for (; visited < elementCount && !context.isComplete(); ++visited) {
                 final StreamTypeDecoder<?> keyDecoder = state.getDecoder().readNextTypeDecoder(stream, state);
                 final int keySize = keyDecoder.readSize(stream, state);
+
+                if (Integer.compareUnsigned(keySize, state.getMaxMapSize()) > 0) {
+                    throw new DecodeException(String.format(
+                            "Map encoded key size is specified to be greater than maximum allowed " +
+                            "s:(%d) m:(%d)", Integer.toUnsignedLong(keySize), state.getMaxMapSize()));
+                }
 
                 final boolean matched = context.matches(keyDecoder, stream, keySize, (key) -> {
                     // Consume the key without decoding.
@@ -272,6 +292,13 @@ public abstract class AbstractMapTypeDecoder extends AbstractPrimitiveTypeDecode
                     // on the next key or the buffer is consumed.
                     decoder.readNextTypeDecoder(stream, state).skipValue(stream, state);
                 }
+            }
+
+            // Consume the key and value without decoding for any key / value pairs that were
+            // not scanned because we completed early.
+            for (; visited < elementCount; ++visited) {
+                decoder.readNextTypeDecoder(stream, state).skipValue(stream, state);
+                decoder.readNextTypeDecoder(stream, state).skipValue(stream, state);
             }
         } finally {
             context.reset();

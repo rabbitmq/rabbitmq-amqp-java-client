@@ -57,7 +57,7 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
     protected static final AtomicIntegerFieldUpdater<ClientLinkType> CLOSED_UPDATER =
             AtomicIntegerFieldUpdater.newUpdater(ClientLinkType.class, "closed");
 
-    protected final ClientFuture<LinkType> openFuture;
+    protected volatile ClientFuture<LinkType> openFuture;
     protected final ClientFuture<LinkType> closeFuture;
 
     protected volatile int closed;
@@ -72,6 +72,7 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
     protected volatile Target remoteTarget;
 
     protected Consumer<LinkType> linkRemotelyClosedHandler;
+    protected Consumer<LinkType> linkLocallyClosedOrDetachedHandler;
 
     ClientLinkType(ClientSession session, String linkId, LinkOptions<?> options) {
         this.session = session;
@@ -255,6 +256,11 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
         return self();
     }
 
+    final LinkType locallyClosedOrDetachedHandler(Consumer<LinkType> handler) {
+        this.linkLocallyClosedOrDetachedHandler = handler;
+        return self();
+    }
+
     final String getId() {
         return linkId;
     }
@@ -283,7 +289,7 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
         }
     }
 
-    final LinkType open() {
+    final LinkType init() {
         protonLink().localOpenHandler(this::handleLocalOpen)
                     .localCloseHandler(this::handleLocalCloseOrDetach)
                     .localDetachHandler(this::handleLocalCloseOrDetach)
@@ -292,6 +298,12 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
                     .detachHandler(this::handleRemoteCloseOrDetach)
                     .parentEndpointClosedHandler(this::handleParentEndpointClosed)
                     .engineShutdownHandler(this::handleEngineShutdown);
+
+        return self();
+    }
+
+    final LinkType open() {
+        init();
 
         protonLink().open();
 
@@ -304,6 +316,8 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
         linkSpecificLocalOpenHandler();
 
         if (options.openTimeout() > 0) {
+            final ClientFuture<LinkType> openFuture = this.openFuture;
+
             executor.schedule(() -> {
                 if (!openFuture.isDone()) {
                     immediateLinkShutdown(new ClientOperationTimedOutException("Link open timed out waiting for remote to respond"));
@@ -326,6 +340,12 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
             }
         } else {
             immediateLinkShutdown(failureCause);
+        }
+
+        if (linkLocallyClosedOrDetachedHandler != null) {
+            try {
+                linkLocallyClosedOrDetachedHandler.accept(self());
+            } catch (Throwable ignore) {}
         }
     }
 
@@ -381,6 +401,8 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
                 failureCause = ClientExceptionSupport.convertToSessionClosedException(link.getSession().getRemoteCondition());
             } else if (link.getEngine().failureCause() != null) {
                 failureCause = ClientExceptionSupport.convertToConnectionClosedException(link.getEngine().failureCause());
+            } else if (session.isClosed()) {
+                failureCause = new ClientResourceRemotelyClosedException("The session that owns this links has been closed");
             } else if (!isClosed()) {
                 failureCause = new ClientResourceRemotelyClosedException("Remote closed without a specific error condition");
             } else {
@@ -392,7 +414,13 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
     }
 
     protected final void handleEngineShutdown(Engine engine) {
-        if (!isDynamic() && !session.getConnection().getEngine().isShutdown()) {
+        if (!isDynamic() && !session.isClosed() && !isClosed() && !protonLink().isLocallyClosed() && !session.getConnection().getEngine().isShutdown()) {
+            // Replace the future if complete so any new callers who try and get connection
+            // properties or other data have to wait and get the result of a completed reconnect.
+            if (openFuture.isComplete()) {
+                openFuture = session.getFutureFactory().createFuture();
+            }
+
             recreateLinkForReconnect();
             open();
         } else {
@@ -481,7 +509,7 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
                 request.failed(ClientExceptionSupport.convertToConnectionClosedException(protonLink.getEngine().failureCause()));
             } else {
                 request.failed(new ClientIllegalStateException(
-                    String.format("{} closed without a specific error condition", protonLink.isSender() ? "Sender" : "Receiver")));
+                    String.format("%s closed without a specific error condition", protonLink.isSender() ? "Sender" : "Receiver")));
             }
             return false;
         } else {
@@ -499,6 +527,8 @@ public abstract class ClientLinkType<LinkType extends Link<LinkType>,
     }
 
     protected void waitForOpenToComplete() throws ClientException {
+        final ClientFuture<?> openFuture = this.openFuture;
+
         if (!openFuture.isComplete() || openFuture.isFailed()) {
             try {
                 openFuture.get();

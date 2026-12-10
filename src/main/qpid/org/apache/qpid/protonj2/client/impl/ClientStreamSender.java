@@ -68,7 +68,7 @@ public final class ClientStreamSender extends ClientSenderLinkType<StreamSender>
     @Override
     public StreamTracker send(Message<?> message, Map<String, Object> deliveryAnnotations) throws ClientException {
         checkClosedOrFailed();
-        return sendMessage(ClientMessageSupport.convertMessage(message), null, true);
+        return sendMessage(ClientMessageSupport.convertMessage(message), deliveryAnnotations, true);
     }
 
     @Override
@@ -80,7 +80,7 @@ public final class ClientStreamSender extends ClientSenderLinkType<StreamSender>
     @Override
     public StreamTracker trySend(Message<?> message, Map<String, Object> deliveryAnnotations) throws ClientException {
         checkClosedOrFailed();
-        return sendMessage(ClientMessageSupport.convertMessage(message), null, false);
+        return sendMessage(ClientMessageSupport.convertMessage(message), deliveryAnnotations, false);
     }
 
     @Override
@@ -330,10 +330,13 @@ public final class ClientStreamSender extends ClientSenderLinkType<StreamSender>
         protonSender.localCloseHandler(null);
         protonSender.localDetachHandler(null);
         protonSender.close();
-        if (protonSender.hasUnsettled()) {
-            failPendingUnsettledAndBlockedSends(
-                new ClientConnectionRemotelyClosedException("Connection failed and send result is unknown"));
-        }
+
+        // All pending sends need to be canceled because state in any delivery regardless of it
+        // having written any bytes is tied to the outgoing delivery from the new closed sender
+        // and any associated outgoing delivery it created.
+        failPendingUnsettledAndBlockedSends(
+            new ClientConnectionRemotelyClosedException("Connection failed and send result is unknown"));
+
         protonSender = ClientSenderBuilder.recreateSender(session, protonSender, options);
         protonSender.setLinkedResource(this);
     }
