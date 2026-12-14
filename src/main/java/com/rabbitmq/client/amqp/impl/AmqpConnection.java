@@ -424,6 +424,9 @@ final class AmqpConnection extends ResourceBase
     connectionOptions
         .transportOptions()
         .connectTimeout((int) connectionSettings.connectionTimeout().toMillis())
+        // let the OS auto-tune the socket buffers
+        .sendBufferSize(-1)
+        .receiveBufferSize(-1)
         .readBytesConsumer(this.environment().readBytesConsumer())
         .writtenBytesConsumer(this.environment().writtenBytesConsumer());
     StopWatch stopWatch = new StopWatch();
