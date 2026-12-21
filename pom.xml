@@ -40,6 +40,7 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.build.outputTimestamp>2026-12-21T00:00:00Z</project.build.outputTimestamp>
         <spotless.check.skip>true</spotless.check.skip>
         <slf4j.version>1.7.36</slf4j.version>
         <netty4.version>4.2.22.Final</netty4.version>
@@ -68,6 +69,8 @@
         <spotbugs.version>4.10.5</spotbugs.version>
         <buildnumber.plugin.version>3.4.1</buildnumber.plugin.version>
         <maven.gpg.plugin.version>3.2.8</maven.gpg.plugin.version>
+        <sigstore-maven-plugin.version>2.4.0</sigstore-maven-plugin.version>
+        <maven-release-plugin.version>3.3.1</maven-release-plugin.version>
         <asciidoctor.maven.plugin.version>3.2.0</asciidoctor.maven.plugin.version>
         <asciidoctorj.version>3.1.0</asciidoctorj.version>
         <asciidoctorj.diagram.version>3.2.1</asciidoctorj.diagram.version>
@@ -642,6 +645,12 @@
                 </configuration>
             </plugin>
 
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-release-plugin</artifactId>
+                <version>${maven-release-plugin.version}</version>
+            </plugin>
+
             <!-- must stay at the end to execute last -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -691,7 +700,6 @@
             <id>snapshots</id>
             <properties>
                 <maven.javadoc.skip>false</maven.javadoc.skip>
-                <gpg.skip>false</gpg.skip>
                 <spotbugs.skip>true</spotbugs.skip>
             </properties>
         </profile>
@@ -703,6 +711,24 @@
                 <gpg.skip>false</gpg.skip>
                 <spotbugs.skip>true</spotbugs.skip>
             </properties>
+            <build>
+                <plugins>
+                    <!-- keyless signing, needs a GitHub Actions OIDC token, skip with -Dsigstore.skip=true -->
+                    <plugin>
+                        <groupId>dev.sigstore</groupId>
+                        <artifactId>sigstore-maven-plugin</artifactId>
+                        <version>${sigstore-maven-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>sigstore-sign</id>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
 
     </profiles>
