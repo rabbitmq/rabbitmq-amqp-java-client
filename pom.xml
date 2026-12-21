@@ -2,7 +2,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.rabbitmq.client</groupId>
     <artifactId>amqp-client</artifactId>
-    <version>1.8.0-SNAPSHOT</version>
+    <version>1.8.0</version>
     <name>RabbitMQ AMQP 1.0 Java client</name>
     <description>The RabbitMQ AMQP 1.0 Java client library defines an API to access RabbitMQ
         with AMQP 1.0.
@@ -35,12 +35,12 @@
         <url>https://github.com/rabbitmq/rabbitmq-amqp-java-client</url>
         <connection>scm:git:git://github.com/rabbitmq/rabbitmq-amqp-java-client.git</connection>
         <developerConnection>scm:git:https://github.com/rabbitmq/rabbitmq-amqp-java-client.git</developerConnection>
-        <tag>v0.7.0</tag>
+        <tag>v1.8.0</tag>
     </scm>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.build.outputTimestamp>2026-12-21T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-21T16:05:39Z</project.build.outputTimestamp>
         <spotless.check.skip>true</spotless.check.skip>
         <slf4j.version>1.7.36</slf4j.version>
         <netty4.version>4.2.22.Final</netty4.version>
