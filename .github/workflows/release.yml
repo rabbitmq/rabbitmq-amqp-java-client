@@ -29,6 +29,11 @@ jobs:
       java-version: '11'
       rehearsal-version: ${{ inputs.rehearsal-version }}
       sigstore: ${{ inputs.sigstore }}
+    secrets:
+      CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+      CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+      MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+      MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
 
   publish-documentation:
     needs: release
