@@ -51,4 +51,4 @@ fi
 
 git commit -m "$MESSAGE"
 git push origin gh-pages
-git checkout main
+git checkout -
