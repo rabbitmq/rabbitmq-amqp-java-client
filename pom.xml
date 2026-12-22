@@ -69,7 +69,6 @@
         <spotbugs.version>4.10.5</spotbugs.version>
         <buildnumber.plugin.version>3.4.1</buildnumber.plugin.version>
         <maven.gpg.plugin.version>3.2.8</maven.gpg.plugin.version>
-        <sigstore-maven-plugin.version>2.4.0</sigstore-maven-plugin.version>
         <maven-release-plugin.version>3.3.1</maven-release-plugin.version>
         <asciidoctor.maven.plugin.version>3.2.0</asciidoctor.maven.plugin.version>
         <asciidoctorj.version>3.1.0</asciidoctorj.version>
@@ -711,24 +710,6 @@
                 <gpg.skip>false</gpg.skip>
                 <spotbugs.skip>true</spotbugs.skip>
             </properties>
-            <build>
-                <plugins>
-                    <!-- keyless signing, needs a GitHub Actions OIDC token, skip with -Dsigstore.skip=true -->
-                    <plugin>
-                        <groupId>dev.sigstore</groupId>
-                        <artifactId>sigstore-maven-plugin</artifactId>
-                        <version>${sigstore-maven-plugin.version}</version>
-                        <executions>
-                            <execution>
-                                <id>sigstore-sign</id>
-                                <goals>
-                                    <goal>sign</goal>
-                                </goals>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
         </profile>
 
     </profiles>
