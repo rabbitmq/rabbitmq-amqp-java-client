@@ -67,7 +67,8 @@ class AsyncRetry<V> {
                     attemptCount,
                     description);
                 if (retry.test(e)) {
-                  if (delayPolicy.delay(attemptCount).equals(BackOffDelayPolicy.TIMEOUT)) {
+                  Duration delay = delayPolicy.delay(attemptCount);
+                  if (BackOffDelayPolicy.TIMEOUT.equals(delay)) {
                     LOGGER.debug(
                         "Retryable attempts for task '{}' timed out, failing future", description);
                     this.completableFuture.completeExceptionally(new RetryTimeoutException());
@@ -76,8 +77,7 @@ class AsyncRetry<V> {
                         "Retryable exception ({}) for task '{}', scheduling another attempt",
                         e.getClass().getSimpleName(),
                         description);
-                    schedule(
-                        scheduler, retryableTaskReference.get(), delayPolicy.delay(attemptCount));
+                    schedule(scheduler, retryableTaskReference.get(), delay);
                   }
                 } else {
                   LOGGER.debug(
@@ -94,7 +94,9 @@ class AsyncRetry<V> {
         description,
         delayPolicy,
         initialDelay);
-    if (initialDelay.isZero()) {
+    if (BackOffDelayPolicy.TIMEOUT.equals(initialDelay)) {
+      this.completableFuture.completeExceptionally(new RetryTimeoutException());
+    } else if (initialDelay.isZero()) {
       retryableTask.run();
     } else {
       schedule(scheduler, retryableTaskReference.get(), initialDelay);

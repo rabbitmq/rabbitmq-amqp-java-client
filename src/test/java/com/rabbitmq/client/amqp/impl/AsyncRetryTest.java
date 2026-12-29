@@ -18,9 +18,14 @@
 package com.rabbitmq.client.amqp.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.rabbitmq.client.amqp.BackOffDelayPolicy;
@@ -28,6 +33,7 @@ import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -70,6 +76,36 @@ public class AsyncRetryTest {
     completableFuture.thenAccept(value -> result.set(value));
     assertThat(result.get()).isEqualTo(42);
     verify(task, times(1)).call();
+  }
+
+  @Test
+  void shouldTimeoutBeforeInitialAttemptIfPolicyRequestsIt() {
+    ScheduledExecutorService unusedScheduler = mock(ScheduledExecutorService.class);
+    CompletableFuture<Integer> future =
+        AsyncRetry.asyncRetry(task)
+            .scheduler(unusedScheduler)
+            .delayPolicy(attempt -> BackOffDelayPolicy.TIMEOUT)
+            .build();
+
+    assertThatThrownBy(() -> future.get(1, TimeUnit.SECONDS))
+        .isInstanceOf(ExecutionException.class)
+        .hasCauseInstanceOf(AsyncRetry.RetryTimeoutException.class);
+    verifyNoInteractions(unusedScheduler, task);
+  }
+
+  @Test
+  void shouldEvaluateRetryDelayPolicyOnlyOnceForEachAttempt() throws Exception {
+    when(task.call()).thenThrow(new IllegalStateException());
+    ScheduledExecutorService retryScheduler = mock(ScheduledExecutorService.class);
+    BackOffDelayPolicy policy = mock(BackOffDelayPolicy.class);
+    when(policy.delay(0)).thenReturn(Duration.ZERO);
+    when(policy.delay(1)).thenReturn(Duration.ofMillis(50), BackOffDelayPolicy.TIMEOUT);
+
+    AsyncRetry.asyncRetry(task).scheduler(retryScheduler).delayPolicy(policy).build();
+
+    verify(policy, times(1)).delay(0);
+    verify(policy, times(1)).delay(1);
+    verify(retryScheduler).schedule(any(Runnable.class), eq(50L), eq(TimeUnit.MILLISECONDS));
   }
 
   @Test
